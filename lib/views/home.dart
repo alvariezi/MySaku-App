@@ -1,8 +1,10 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' hide Flow;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/finance.dart';
 import '../viewmodels/finance_viewmodel.dart';
+import 'widget/transaction_filters.dart';
 
 const monthNames = [
   'Januari',
@@ -49,6 +51,40 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int tab = 0;
+  bool exporting = false;
+
+  Future<void> exportCsv(FinanceViewModel vm) async {
+    if (exporting || vm.loading) return;
+    final selectedMonth = vm.month;
+    setState(() => exporting = true);
+
+    try {
+      final bytes = await vm.exportCsv(selectedMonth);
+      if (!mounted) return;
+
+      final year = selectedMonth.year;
+      final month = selectedMonth.month.toString().padLeft(2, '0');
+      final result = await FilePicker.saveFile(
+        dialogTitle: 'Simpan laporan MySaku',
+        fileName: 'MySaku_$year-$month.csv',
+        bytes: bytes,
+        mimeType: 'text/csv',
+      );
+      if (!mounted) return;
+
+      notice(
+        context,
+        result == null
+            ? 'Ekspor CSV dibatalkan.'
+            : 'Laporan CSV berhasil disimpan.',
+      );
+    } catch (e) {
+      if (mounted) notice(context, 'Gagal ekspor CSV: ${vm.message(e)}');
+    } finally {
+      if (mounted) setState(() => exporting = false);
+    }
+  }
+
   Future<void> openEditor(FinanceViewModel vm, [Entry? entry]) async {
     if (vm.categories.isEmpty) {
       notice(context, 'Buat kategori terlebih dahulu.');
@@ -278,6 +314,41 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 14),
       _CashFlow(vm: vm),
+      const SizedBox(height: 14),
+      Card(
+        margin: EdgeInsets.zero,
+        child: ListTile(
+          contentPadding: const EdgeInsets.all(14),
+          leading: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: const Color(0xFFDBF3ED),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.table_chart_outlined, color: _teal),
+          ),
+          title: const Text(
+            'Ekspor laporan CSV',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          ),
+          subtitle: Text(
+            exporting
+                ? 'Sedang menyiapkan laporan...'
+                : 'Simpan laporan keuangan bulanan',
+            style: const TextStyle(fontSize: 12, color: _muted),
+          ),
+          trailing:
+              exporting
+                  ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                  : const Icon(Icons.download_rounded, color: _teal),
+          onTap: exporting || vm.loading ? null : () => exportCsv(vm),
+        ),
+      ),
       const SizedBox(height: 24),
       Row(
         children: [
@@ -325,6 +396,8 @@ class _HomePageState extends State<HomePage> {
             ),
         ],
       ),
+      const SizedBox(height: 10),
+      const TransactionFilters(),
       const SizedBox(height: 10),
       if (vm.visibleEntries.isEmpty)
         Card(
